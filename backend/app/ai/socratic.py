@@ -47,16 +47,25 @@ SOCRATIC_LEVELS = {
 def select_socratic_level(
     mastery: float,
     confidence: float,
+    hints_used: int = 0,
+    misconception_detected: bool = False,
 ) -> SocraticLevel:
     """
     Select the amount of tutoring support based on learner state.
 
     Lower mastery receives more direct support.
-    Confident-but-low-mastery learners receive an intermediate level
-    to help expose possible misconceptions.
+    Repeated hint escalation unlocks L4 (full explanation).
+    Confident-but-low-mastery or misconception cases receive an
+    intermediate level to help expose possible misconceptions.
     """
     mastery = max(0.0, min(1.0, mastery))
     confidence = max(0.0, min(1.0, confidence))
+
+    if hints_used >= 3:
+        return SOCRATIC_LEVELS[4]
+
+    if misconception_detected:
+        return SOCRATIC_LEVELS[2]
 
     if mastery < 0.30:
         return SOCRATIC_LEVELS[3]

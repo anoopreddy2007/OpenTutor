@@ -1,11 +1,12 @@
-from sqlalchemy.orm import Session
+﻿from sqlalchemy.orm import Session
 
 from app.ai.providers import LLMProvider
+from app.ai.socratic import select_socratic_level
 from app.models.learner_state import LearnerState
 
 
 class TutorService:
-    """Coordinates learner context with an LLM provider."""
+    """Coordinates learner context, Socratic policy, and an LLM provider."""
 
     def __init__(self, provider: LLMProvider):
         self.provider = provider
@@ -16,6 +17,10 @@ class TutorService:
         user_id: int,
         concept_id: int,
         question: str,
+        *,
+        hints_used: int = 0,
+        misconception_detected: bool = False,
+        retrieved_context: str | None = None,
     ) -> str:
         learner_state = (
             db.query(LearnerState)
@@ -33,17 +38,32 @@ class TutorService:
             mastery = learner_state.mastery
             confidence = learner_state.confidence
 
-        system_prompt = (
-            "You are OpenTutor, an adaptive AI tutor. "
-            "Help the learner understand the concept without "
-            "immediately giving away the answer."
+        level = select_socratic_level(
+            mastery=mastery,
+            confidence=confidence,
+            hints_used=hints_used,
+            misconception_detected=misconception_detected,
         )
 
-        prompt = (
-            f"Learner mastery: {mastery:.2f}\n"
-            f"Learner confidence: {confidence:.2f}\n\n"
-            f"Student question:\n{question}"
+        system_prompt = (
+            "You are OpenTutor, an adaptive AI tutor. "
+            f"Follow Socratic level L{level.level} ({level.name}): "
+            f"{level.instruction}"
         )
+
+        prompt_parts = [
+            f"Learner mastery: {mastery:.2f}",
+            f"Learner confidence: {confidence:.2f}",
+            f"Socratic level: L{level.level} ({level.name})",
+        ]
+
+        if retrieved_context:
+            prompt_parts.append(
+                f"\nApproved course context:\n{retrieved_context}"
+            )
+
+        prompt_parts.append(f"\nStudent question:\n{question}")
+        prompt = "\n".join(prompt_parts)
 
         return self.provider.generate(
             prompt,
