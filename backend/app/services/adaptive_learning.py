@@ -1,7 +1,7 @@
-from sqlalchemy.orm import Session
+﻿from sqlalchemy.orm import Session
 
 from app.models import LearnerState, Question
-from app.services.learning_action import get_next_learning_action
+from app.services.learning_action import LearningAction, get_next_learning_action
 from app.services.question_selection import select_next_question
 from app.services.recommendation_service import recommend_next_concept
 
@@ -9,54 +9,32 @@ from app.services.recommendation_service import recommend_next_concept
 def select_next_learning_question(
     db: Session,
     user_id: int,
+    learning_action: LearningAction | None = None,
 ) -> Question | None:
     """
     Select the next question for a learner.
 
-    The adaptive loop is:
-
-    1. Determine the next recommended concept.
-    2. Determine the adaptive learning action.
-    3. Retrieve questions for that concept.
-    4. Retrieve the learner's state.
-    5. Select a question according to the learning action.
-
-    Example:
-
-        PRACTICE_CONCEPT
-            -> normal adaptive question selection
-
-        REMEDIATE_MISCONCEPTION
-            -> prefer easier questions
-
-        BUILD_CONFIDENCE
-            -> prefer easier questions
-
-        REVIEW_CONCEPT
-            -> select revision-appropriate questions
-
-        ADVANCE
-            -> prefer harder questions
-
-        REVIEW_PREREQUISITES
-            -> do not select a question
+    Pass an already-computed learning_action to avoid redundant
+    recommendation and action lookups.
     """
+    if learning_action is None:
+        concept_id = recommend_next_concept(
+            db=db,
+            user_id=user_id,
+        )
+        if concept_id is None:
+            return None
 
-    concept_id = recommend_next_concept(
-        db=db,
-        user_id=user_id,
-    )
-
-    if concept_id is None:
-        return None
-
-    learning_action = get_next_learning_action(
-        db=db,
-        user_id=user_id,
-    )
-
-    if learning_action.concept_id != concept_id:
-        return None
+        learning_action = get_next_learning_action(
+            db=db,
+            user_id=user_id,
+        )
+        if learning_action.concept_id != concept_id:
+            return None
+    else:
+        concept_id = learning_action.concept_id
+        if concept_id is None:
+            return None
 
     action = learning_action.action
 

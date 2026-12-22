@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+﻿from dataclasses import dataclass
 
 from sqlalchemy.orm import Session
 
@@ -24,21 +24,7 @@ def process_adaptive_attempt(
 ) -> AdaptiveAttemptResult:
     """
     Process a learner attempt through the complete adaptive loop.
-
-    Flow:
-
-        Attempt
-            ↓
-        Update learner state
-            ↓
-        Determine next learning action
-            ↓
-        Select next question
-
-    The attempt itself is assumed to already exist in the
-    current database transaction.
     """
-
     update_learner_state(
         db=db,
         attempt=attempt,
@@ -59,6 +45,7 @@ def process_adaptive_attempt(
     next_question = select_next_learning_question(
         db=db,
         user_id=attempt.user_id,
+        learning_action=learning_action,
     )
 
     return AdaptiveAttemptResult(

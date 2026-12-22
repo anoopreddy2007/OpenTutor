@@ -203,3 +203,33 @@ export async function getConcept(
 
   return response.json()
 }
+/* =========================================================
+   Tutor
+   ========================================================= */
+
+export type TutorRequest = {
+  user_id: number;
+  concept_id: number;
+  question: string;
+  course_id?: number | null;
+  hints_used?: number;
+  misconception_detected?: boolean;
+  retrieved_context?: string | null;
+};
+
+export type TutorResponse = {
+  response: string;
+  socratic_level: number;
+  socratic_level_name: string;
+  fallback_used: boolean;
+  retrieved_concepts: string[];
+};
+
+export async function askTutor(
+  payload: TutorRequest
+): Promise<TutorResponse> {
+  return request<TutorResponse>("/tutor", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}

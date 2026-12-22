@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import { TutorPanel } from '../components/TutorPanel'
+
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import {
   ArrowLeft,
