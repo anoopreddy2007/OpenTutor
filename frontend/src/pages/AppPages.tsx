@@ -1,5 +1,8 @@
 import { useEffect, useState } from 'react'
-import { TutorPanel } from '../components/TutorPanel'
+import ReactMarkdown from 'react-markdown'
+import remarkMath from 'remark-math'
+import rehypeKatex from 'rehype-katex'
+import 'katex/dist/katex.min.css'
 
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import {
@@ -36,6 +39,8 @@ import {
   StatusIcon
 } from '../components/UI'
 
+import { TutorPanel } from '../components/TutorPanel'
+
 import MatrixOrb from '../components/animated/MatrixOrb'
 import StepPlayer from '../components/animated/StepPlayer'
 import BounceSidebar from '../components/animated/BounceSidebar'
@@ -53,11 +58,13 @@ import {
   getLearnerStates,
   getUserAttempts,
   getNextRecommendation,
+  askTutor,
   type LearnerState,
   type Attempt,
   type Recommendation,
   type Question,
   type AttemptResponse,
+  type TutorResponse,
 } from '../services/api'
 
 
@@ -1283,6 +1290,13 @@ export function Feedback() {
             <ArrowRight size={16} />
           </Button>
         </Card>
+
+        {typeof adaptiveResult?.concept_id === 'number' && (
+          <TutorPanel
+            userId={response?.user_id ?? 630}
+            conceptId={adaptiveResult.concept_id}
+          />
+        )}
       </div>
     </>
   )
@@ -1744,7 +1758,128 @@ export function Profile() {
 }
 
 
+type ChatMessage = {
+  role: 'tutor' | 'student'
+  text: string
+  level?: number
+  levelName?: string
+  fallbackUsed?: boolean
+  concepts?: string[]
+}
+
+const TUTOR_STORAGE_KEY = 'opentutor_tutor_session_v1'
+
+const DEFAULT_MESSAGES: ChatMessage[] = [
+  {
+    role: 'tutor',
+    text: "Ask me anything about the concept you're working on and I'll guide you step by step.",
+  },
+]
+
+function normalizeMath(text: string): string {
+  return text
+    .replace(/\\\[([\s\S]*?)\\\]/g, (_, expr) => `$$${expr}$$`)
+    .replace(/\\\(([\s\S]*?)\\\)/g, (_, expr) => `$${expr}$`)
+}
+
+function loadTutorSession(): {
+  messages: ChatMessage[]
+  hintsUsed: number
+  lastMeta: TutorResponse | null
+} {
+  try {
+    const raw = localStorage.getItem(TUTOR_STORAGE_KEY)
+    if (!raw) return { messages: DEFAULT_MESSAGES, hintsUsed: 0, lastMeta: null }
+    const parsed = JSON.parse(raw)
+    return {
+      messages: Array.isArray(parsed.messages) && parsed.messages.length > 0
+        ? parsed.messages
+        : DEFAULT_MESSAGES,
+      hintsUsed: typeof parsed.hintsUsed === 'number' ? parsed.hintsUsed : 0,
+      lastMeta: parsed.lastMeta ?? null,
+    }
+  } catch {
+    return { messages: DEFAULT_MESSAGES, hintsUsed: 0, lastMeta: null }
+  }
+}
+
 export function Tutor() {
+  const TEST_USER_ID = 630
+  const DEFAULT_CONCEPT_ID = 1
+
+  const initial = loadTutorSession()
+  const [messages, setMessages] = useState<ChatMessage[]>(initial.messages)
+  const [input, setInput] = useState('')
+  const [hintsUsed, setHintsUsed] = useState<number>(initial.hintsUsed)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  const [lastMeta, setLastMeta] = useState<TutorResponse | null>(initial.lastMeta)
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(
+        TUTOR_STORAGE_KEY,
+        JSON.stringify({ messages, hintsUsed, lastMeta })
+      )
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [messages, hintsUsed, lastMeta])
+
+  function clearHistory() {
+    setMessages(DEFAULT_MESSAGES)
+    setHintsUsed(0)
+    setLastMeta(null)
+    setError('')
+    localStorage.removeItem(TUTOR_STORAGE_KEY)
+  }
+
+  async function sendMessage(nextHintsUsed: number) {
+    const trimmed = input.trim()
+    if (!trimmed || loading) return
+
+    setError('')
+    setLoading(true)
+    setMessages((prev) => [...prev, { role: 'student', text: trimmed }])
+    setInput('')
+
+    try {
+      const res = await askTutor({
+        user_id: TEST_USER_ID,
+        concept_id: DEFAULT_CONCEPT_ID,
+        question: trimmed,
+        hints_used: nextHintsUsed,
+      })
+
+      setLastMeta(res)
+      setHintsUsed(nextHintsUsed)
+      setMessages((prev) => [
+        ...prev,
+        {
+          role: 'tutor',
+          text: res.response,
+          level: res.socratic_level,
+          levelName: res.socratic_level_name,
+          fallbackUsed: res.fallback_used,
+          concepts: res.retrieved_concepts,
+        },
+      ])
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : 'Failed to reach tutor.'
+      )
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  function handleKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (e.key === 'Enter') {
+      e.preventDefault()
+      sendMessage(hintsUsed)
+    }
+  }
+
   return (
     <div className="tutor-layout">
       <Card className="chat-card">
@@ -1755,62 +1890,100 @@ export function Tutor() {
             </span>
 
             <h2>
-              Functions
+              {lastMeta
+                ? `Level ${lastMeta.socratic_level} · ${lastMeta.socratic_level_name}`
+                : 'Adaptive Session'}
             </h2>
           </div>
 
           <MatrixOrb
-            state="thinking"
+            state={loading ? 'thinking' : 'idle'}
             size={58}
             dots={9}
             labels={{
-              thinking: 'Thinking'
+              thinking: 'Thinking',
+              idle: 'Ready',
             }}
             className="tutor-orb"
           />
 
-          <span className="live-label">
-            <span className="pulse-dot" />
-            LIVE
-          </span>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <Button variant="secondary" onClick={clearHistory}>
+              Clear
+            </Button>
+            <span className="live-label">
+              <span className="pulse-dot" />
+              LIVE
+            </span>
+          </div>
         </div>
 
         <div className="chat-messages">
-          <div className="message tutor">
-            <span className="message-label">
-              Tutor
-            </span>
+          {messages.map((msg, idx) => (
+            <div
+              key={idx}
+              className={`message ${msg.role}`}
+            >
+              <span className="message-label">
+                {msg.role === 'tutor' ? 'Tutor' : 'You'}
+                {msg.level ? ` · L${msg.level}` : ''}
+              </span>
 
-            <p>
-              Let's work through this step by step. What do you think happens when <code>add(2, 3)</code> is called?
+              <div className="message-body">
+                <ReactMarkdown
+                  remarkPlugins={[remarkMath]}
+                  rehypePlugins={[rehypeKatex]}
+                >
+                  {normalizeMath(msg.text)}
+                </ReactMarkdown>
+              </div>
+
+              {msg.fallbackUsed && (
+                <span className="eyebrow" style={{ opacity: 0.6 }}>
+                  FALLBACK ACTIVE
+                </span>
+              )}
+
+              {msg.concepts && msg.concepts.length > 0 && (
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 6 }}>
+                  {msg.concepts.map((c) => (
+                    <span
+                      key={c}
+                      style={{
+                        fontSize: 11,
+                        padding: '2px 8px',
+                        borderRadius: 999,
+                        background: 'rgba(255,255,255,0.08)',
+                      }}
+                    >
+                      {c}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          ))}
+
+          {error && (
+            <p className="lead" style={{ color: '#f87171' }}>
+              {error}
             </p>
-          </div>
-
-          <div className="message student">
-            <span className="message-label">
-              You
-            </span>
-
-            <p>
-              I think it returns 5 because the parameters receive 2 and 3.
-            </p>
-          </div>
-
-          <div className="message tutor">
-            <span className="message-label">
-              Tutor
-            </span>
-
-            <p>
-              Exactly. Now explain why <code>return</code> is different from printing the value.
-            </p>
-          </div>
+          )}
         </div>
 
         <div className="chat-input">
-          <input placeholder="Ask a question..." />
+          <input
+            value={input}
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={handleKeyDown}
+            placeholder="Ask a question..."
+            disabled={loading}
+          />
 
-          <Button>
+          <Button
+            onClick={() => sendMessage(hintsUsed)}
+            disabled={loading || !input.trim()}
+          >
             <ArrowRight size={16} />
           </Button>
         </div>
@@ -1827,18 +2000,23 @@ export function Tutor() {
           </h3>
 
           <div className="context-row">
-            <span>Mastery</span>
-            <b>48%</b>
+            <span>User ID</span>
+            <b>{TEST_USER_ID}</b>
           </div>
 
           <div className="context-row">
-            <span>Confidence</span>
-            <b>35%</b>
+            <span>Concept ID</span>
+            <b>{DEFAULT_CONCEPT_ID}</b>
           </div>
 
           <div className="context-row">
-            <span>Revision</span>
-            <b>Due today</b>
+            <span>Hints used</span>
+            <b>{hintsUsed} / 3</b>
+          </div>
+
+          <div className="context-row">
+            <span>Socratic level</span>
+            <b>{lastMeta ? `L${lastMeta.socratic_level}` : '—'}</b>
           </div>
         </Card>
 
