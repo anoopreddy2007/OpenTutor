@@ -47,6 +47,17 @@ def create_concept(
     return concept
 
 
+@router.get("/", response_model=list[ConceptResponse])
+def list_concepts(
+    db: Session = Depends(get_db),
+):
+    return (
+        db.query(Concept)
+        .order_by(Concept.id)
+        .all()
+    )
+
+
 @router.get("/topic/{topic_id}", response_model=list[ConceptResponse])
 def list_topic_concepts(
     topic_id: int,

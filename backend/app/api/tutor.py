@@ -22,6 +22,11 @@ def get_db():
         db.close()
 
 
+class TutorTurn(BaseModel):
+    role: str
+    text: str
+
+
 class TutorRequest(BaseModel):
     user_id: int
     concept_id: int
@@ -30,6 +35,7 @@ class TutorRequest(BaseModel):
     hints_used: int = Field(default=0, ge=0)
     misconception_detected: bool = False
     retrieved_context: str | None = None
+    history: list[TutorTurn] = Field(default_factory=list)
 
 
 class TutorResponse(BaseModel):
@@ -59,6 +65,16 @@ def _format_retrieved_context(results: list[dict]) -> str | None:
             f"- {item['topic_name']} / {item['concept_name']}: {desc}".strip()
         )
     return "\n".join(lines)
+
+
+def _format_history(history: list[TutorTurn], limit: int = 6) -> str | None:
+    if not history:
+        return None
+    lines = []
+    for turn in history[-limit:]:
+        label = "Student" if turn.role == "student" else "Tutor"
+        lines.append(f"{label}: {turn.text.strip()}")
+    return "Recent conversation:\n" + "\n".join(lines)
 
 
 @router.post("", response_model=TutorResponse)
@@ -99,6 +115,14 @@ def ask_tutor(
         )
         retrieved_context = _format_retrieved_context(matches)
         retrieved_concepts = [m["concept_name"] for m in matches]
+
+    history_block = _format_history(payload.history)
+    if history_block:
+        retrieved_context = (
+            f"{retrieved_context}\n\n{history_block}"
+            if retrieved_context
+            else history_block
+        )
 
     try:
         answer = tutor_service.generate_response(
