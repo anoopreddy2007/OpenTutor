@@ -83,6 +83,32 @@ export type AttemptResponse = {
   next_question_id: number | null;
 };
 
+export type Concept = {
+  id: number;
+  topic_id: number;
+  name: string;
+  description?: string | null;
+  difficulty: number;
+};
+
+export type TutorRequest = {
+  user_id: number;
+  concept_id: number;
+  question: string;
+  course_id?: number | null;
+  hints_used?: number;
+  misconception_detected?: boolean;
+  retrieved_context?: string | null;
+};
+
+export type TutorResponse = {
+  response: string;
+  socratic_level: number;
+  socratic_level_name: string;
+  fallback_used: boolean;
+  retrieved_concepts: string[];
+};
+
 async function request<T>(
   path: string,
   options: RequestInit = {}
@@ -106,7 +132,6 @@ async function request<T>(
   return response.json();
 }
 
-
 /* =========================================================
    Questions
    ========================================================= */
@@ -120,7 +145,6 @@ export async function getQuestion(
 export async function getQuestions(): Promise<Question[]> {
   return request<Question[]>("/questions/");
 }
-
 
 /* =========================================================
    Attempts
@@ -147,7 +171,6 @@ export async function getAttempt(
   return request<Attempt>(`/attempts/${attemptId}`);
 }
 
-
 /* =========================================================
    Learner State
    ========================================================= */
@@ -169,7 +192,6 @@ export async function getLearnerState(
   );
 }
 
-
 /* =========================================================
    Recommendations
    ========================================================= */
@@ -180,50 +202,25 @@ export async function getNextRecommendation(
   return request<Recommendation>(
     `/recommendations/next/${userId}`
   );
-}export type Concept = {
-  id: number
-  topic_id: number
-  name: string
-  description?: string | null
-  difficulty: number
+}
+
+/* =========================================================
+   Concepts
+   ========================================================= */
+
+export async function getConcepts(): Promise<Concept[]> {
+  return request<Concept[]>("/concepts/");
 }
 
 export async function getConcept(
   conceptId: number
 ): Promise<Concept> {
-  const response = await fetch(
-    `${API_BASE_URL}/concepts/${conceptId}`
-  )
-
-  if (!response.ok) {
-    throw new Error(
-      `Failed to load concept (${response.status})`
-    )
-  }
-
-  return response.json()
+  return request<Concept>(`/concepts/${conceptId}`);
 }
+
 /* =========================================================
    Tutor
    ========================================================= */
-
-export type TutorRequest = {
-  user_id: number;
-  concept_id: number;
-  question: string;
-  course_id?: number | null;
-  hints_used?: number;
-  misconception_detected?: boolean;
-  retrieved_context?: string | null;
-};
-
-export type TutorResponse = {
-  response: string;
-  socratic_level: number;
-  socratic_level_name: string;
-  fallback_used: boolean;
-  retrieved_concepts: string[];
-};
 
 export async function askTutor(
   payload: TutorRequest

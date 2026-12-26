@@ -58,7 +58,9 @@ import {
   getLearnerStates,
   getUserAttempts,
   getNextRecommendation,
+  getConcepts,
   askTutor,
+  type Concept,
   type LearnerState,
   type Attempt,
   type Recommendation,
@@ -1805,15 +1807,36 @@ function loadTutorSession(): {
 
 export function Tutor() {
   const TEST_USER_ID = 630
-  const DEFAULT_CONCEPT_ID = 1
 
   const initial = loadTutorSession()
   const [messages, setMessages] = useState<ChatMessage[]>(initial.messages)
   const [input, setInput] = useState('')
   const [hintsUsed, setHintsUsed] = useState<number>(initial.hintsUsed)
+  const [conceptList, setConceptList] = useState<Concept[]>([])
+  const [conceptId, setConceptId] = useState<number>(1)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [lastMeta, setLastMeta] = useState<TutorResponse | null>(initial.lastMeta)
+
+  useEffect(() => {
+    let mounted = true
+
+    getConcepts()
+      .then((list) => {
+        if (!mounted) return
+        setConceptList(list)
+        if (list.length > 0 && !list.some((c) => c.id === conceptId)) {
+          setConceptId(list[0].id)
+        }
+      })
+      .catch(() => {
+        // Keep current conceptId if concepts endpoint fails
+      })
+
+    return () => {
+      mounted = false
+    }
+  }, [])
 
   useEffect(() => {
     try {
@@ -1846,7 +1869,7 @@ export function Tutor() {
     try {
       const res = await askTutor({
         user_id: TEST_USER_ID,
-        concept_id: DEFAULT_CONCEPT_ID,
+        concept_id: conceptId,
         question: trimmed,
         hints_used: nextHintsUsed,
       })
@@ -2005,8 +2028,32 @@ export function Tutor() {
           </div>
 
           <div className="context-row">
-            <span>Concept ID</span>
-            <b>{DEFAULT_CONCEPT_ID}</b>
+            <span>Concept</span>
+            <select
+              value={conceptId}
+              onChange={(e) => {
+                setConceptId(Number(e.target.value))
+                setHintsUsed(0)
+              }}
+              style={{
+                background: 'rgba(255,255,255,0.06)',
+                color: 'inherit',
+                border: '1px solid rgba(255,255,255,0.14)',
+                borderRadius: 6,
+                padding: '2px 6px',
+                maxWidth: 160,
+              }}
+            >
+              {conceptList.length === 0 ? (
+                <option value={conceptId}>ID {conceptId}</option>
+              ) : (
+                conceptList.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))
+              )}
+            </select>
           </div>
 
           <div className="context-row">
