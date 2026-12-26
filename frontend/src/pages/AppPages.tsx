@@ -1153,7 +1153,6 @@ export function Feedback() {
 
   const response = state?.attemptResponse
 
-  // The backend returns adaptive fields directly on AttemptResponse.
   const adaptiveResult = response
 
   const isCorrect =
@@ -1857,14 +1856,19 @@ export function Tutor() {
     localStorage.removeItem(TUTOR_STORAGE_KEY)
   }
 
-  async function sendMessage(nextHintsUsed: number) {
-    const trimmed = input.trim()
+  async function sendMessage(nextHintsUsed: number, customPrompt?: string) {
+    const trimmed = (customPrompt ?? input).trim()
     if (!trimmed || loading) return
+
+    const recentHistory = messages.slice(-6).map((m) => ({
+      role: m.role,
+      text: m.text,
+    }))
 
     setError('')
     setLoading(true)
     setMessages((prev) => [...prev, { role: 'student', text: trimmed }])
-    setInput('')
+    if (!customPrompt) setInput('')
 
     try {
       const res = await askTutor({
@@ -1872,6 +1876,7 @@ export function Tutor() {
         concept_id: conceptId,
         question: trimmed,
         hints_used: nextHintsUsed,
+        history: recentHistory,
       })
 
       setLastMeta(res)
@@ -2002,6 +2007,19 @@ export function Tutor() {
             placeholder="Ask a question..."
             disabled={loading}
           />
+
+          <Button
+            variant="secondary"
+            onClick={() => {
+              const nextHint = Math.min(3, hintsUsed + 1)
+              const prompt =
+                input.trim() || 'Can you give me a hint for this concept?'
+              sendMessage(nextHint, prompt)
+            }}
+            disabled={loading || hintsUsed >= 3}
+          >
+            Hint ({hintsUsed}/3)
+          </Button>
 
           <Button
             onClick={() => sendMessage(hintsUsed)}

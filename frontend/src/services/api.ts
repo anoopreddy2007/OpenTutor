@@ -91,6 +91,11 @@ export type Concept = {
   difficulty: number;
 };
 
+export type TutorTurn = {
+  role: "student" | "tutor";
+  text: string;
+};
+
 export type TutorRequest = {
   user_id: number;
   concept_id: number;
@@ -99,6 +104,7 @@ export type TutorRequest = {
   hints_used?: number;
   misconception_detected?: boolean;
   retrieved_context?: string | null;
+  history?: TutorTurn[];
 };
 
 export type TutorResponse = {
